@@ -78,3 +78,25 @@ TEST_CASE("single element push and pop", "[queue]")
     q.pop_front();
     REQUIRE(q.empty());
 }
+
+TEST_CASE("contains reports queue membership", "[queue]")
+{
+    queue<item> q;
+    item a{ 1 }, b{ 2 }, c{ 3 };
+
+    REQUIRE_FALSE(q.contains(&a));
+
+    q.push_back(&a);
+    q.push_back(&b);
+    REQUIRE(q.contains(&a));       // linked to b
+    REQUIRE(q.contains(&b));       // tail
+    REQUIRE_FALSE(q.contains(&c));
+
+    q.pop_front();
+    REQUIRE_FALSE(q.contains(&a)); // pop_front unlinks the node
+    REQUIRE(q.contains(&b));
+
+    q.pop_front();
+    REQUIRE_FALSE(q.contains(&b));
+    REQUIRE(q.empty());
+}

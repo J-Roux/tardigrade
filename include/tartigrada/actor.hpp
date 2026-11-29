@@ -56,7 +56,7 @@ protected:
     }
   }
 
-  void send(message_base_t* msg) noexcept  { environment_.post(msg); }
+  bool send(message_base_t* msg) noexcept  { return environment_.post(msg); }
   void subscribe(handler_ptr* h) noexcept  { environment_.subscribe(h); }
 
   template<tartigrada::size_t N>

@@ -26,9 +26,14 @@ public:
   constexpr explicit environment_t(critical_section_tag_t<CS>) noexcept
       : push_{ &locked_push<CS> }, take_ready_{ &locked_take_ready<CS> } {}
 
-  void post(message_base_t* msg) noexcept
+  // Queues msg. A message that is already queued is left where it is and
+  // post() returns false: it will be delivered once, with its fields as they
+  // are at delivery time. A handler may post the message it is handling,
+  // because dispatch() removes it from the queue before calling handlers.
+  // A message must not be queued in two environments at once.
+  bool post(message_base_t* msg) noexcept
   {
-    push_(messageQueue, msg);
+    return push_(messageQueue, msg);
   }
 
   void subscribe(handler_ptr* h) noexcept
@@ -55,14 +60,16 @@ public:
 
 private:
   using message_queue_t = queue<message_base_t>;
-  using push_fn_t       = void (*)(message_queue_t&, message_base_t*) noexcept;
+  using push_fn_t       = bool (*)(message_queue_t&, message_base_t*) noexcept;
   using take_ready_fn_t = message_base_t* (*)(message_queue_t&) noexcept;
 
   template<class CS>
-  static void locked_push(message_queue_t& q, message_base_t* msg) noexcept
+  static bool locked_push(message_queue_t& q, message_base_t* msg) noexcept
   {
     [[maybe_unused]] CS cs;
+    if (q.contains(msg)) return false;
     q.push_back(msg);
+    return true;
   }
 
   // Pops the first ready message and moves not-ready ones to the back.

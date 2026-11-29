@@ -453,4 +453,35 @@ TEST_CASE("CASCADE propagates through hierarchy", "[policy]")
     REQUIRE(f.super.get_state() == State::UNINITIALIZED);
 }
 
+// Supervisor that counts its own shutdown() calls.
+struct counting_supervisor_t : supervisor_t
+{
+    int shutdown_count = 0;
+
+    using supervisor_t::supervisor_t;
+    void shutdown() noexcept override { ++shutdown_count; }
+};
+
+// Both children retire before the supervisor handles the first
+// UNINITIALIZED, so the cascade is triggered twice while the supervisor's
+// SHUT_DOWNING message is still queued.
+TEST_CASE("CASCADE handles two children retiring at once", "[policy]")
+{
+    environment_t         env;
+    counting_supervisor_t super{ env, ShutdownPolicy::CASCADE };
+    state_message_t       boot{ &super, State::INITIALIZING };
+    retiring_t            first{ env };
+    retiring_t            second{ env };
+    super.add(&first);
+    super.add(&second);
+    env.post(&boot);
+
+    super.run();
+
+    REQUIRE(first.shutdown_count  == 1);
+    REQUIRE(second.shutdown_count == 1);
+    REQUIRE(super.shutdown_count  == 1);
+    REQUIRE(super.get_state() == State::UNINITIALIZED);
+}
+
 } // namespace

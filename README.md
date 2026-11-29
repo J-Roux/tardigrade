@@ -117,6 +117,12 @@ The environment holds the critical section around every queue access: the `push_
 
 The critical section does not cover the handler call. Handlers run with the interrupt state of the main loop, and an ISR can post while a handler runs. If a handler needs atomic access to hardware registers, it takes the critical section itself, as `watchdog_t::init()` does in `examples/arduino_watchdog.cpp`.
 
+## Posting a queued message
+
+A message object can be in the queue only once. If you post a message that is already queued, `post()` leaves it where it is and returns `false`. The message is delivered once, with the field values it has at delivery time. An ISR can therefore post the same message on every interrupt without corrupting the queue.
+
+`dispatch()` removes a message from the queue before it calls the handlers, so a handler can post the message it is handling.
+
 ## Deferred messages
 
 Any message can override `is_ready()` to defer its own dispatch:
