@@ -16,8 +16,8 @@ struct actor_base_t : node<actor_base_t>
   friend struct supervisor_t;
 
   explicit actor_base_t(environment_t& environment)
-      : message_{},
-        environment_{ environment },
+      : environment_{ environment },
+        message_{},
         state_{ State::INITIALIZING },
         stateHandler_{on<&actor_base_t::on_state>() }
   {

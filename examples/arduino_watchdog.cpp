@@ -197,7 +197,7 @@ private:
 // Global objects
 // ---------------------------------------------------------------------------
 
-environment_t    env;
+environment_t    env{ critical_section<avr_cs_t> };
 
 
 reporter_t       reporter  { env };
@@ -234,6 +234,6 @@ int main()
 
     while(true)
     {
-        watchdog.run<avr_cs_t>();
+        watchdog.run();
     }
 }

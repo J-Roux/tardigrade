@@ -28,7 +28,7 @@ Zero heap allocation. Zero exceptions. Zero RTTI.
 | `actor_base_t` | Base class for actors; overridable `init()` and `shutdown()` hooks |
 | `supervisor_t` | Manages a list of child actors; drives the `CASCADE` or `REBOOT` policy |
 | `environment_t` | Owns the message queue and handler registry; runs the dispatch loop |
-| Critical section | User-supplied RAII type passed as `run<CS>()`; default is a no-op |
+| Critical section | User-supplied RAII type passed to the `environment_t` constructor; default is a no-op |
 
 ## Lifecycle
 
@@ -93,7 +93,7 @@ int main() {
 
 ## ISR-safe dispatch
 
-Supply a RAII critical section so ISRs can safely call `post()` while the event loop runs:
+Pass a RAII critical section to the `environment_t` constructor so ISRs can safely call `post()` while the event loop runs:
 
 ```cpp
 struct avr_cs_t {
@@ -102,16 +102,20 @@ struct avr_cs_t {
     ~avr_cs_t() noexcept { SREG = sreg_; }
 };
 
+environment_t env{ critical_section<avr_cs_t> };
+
 // main loop:
-supervisor.run<avr_cs_t>();
+supervisor.run();
 
 // ISR:
 ISR(WDT_vect) {
-    env.post(&some_message);   // safe — dispatch() holds avr_cs_t around queue access
+    env.post(&some_message);   // safe — post() holds avr_cs_t around push_back()
 }
 ```
 
-`dispatch()` acquires the critical section only around `front()`/`pop_front()`/`push_back()` calls, not around the handler call itself. On AVR, handler bodies therefore run with interrupts **disabled** — this is intentional and lets handlers manipulate hardware registers atomically without extra `cli()`/`sei()` pairs.
+The environment holds the critical section around every queue access: the `push_back()` inside `post()`, and in `dispatch()` the queue length read and each `front()`/`pop_front()`/`is_ready()` check. This applies from construction, so `post()` calls made before the first `dispatch()` are guarded too. `environment_t env;` without an argument uses `empty_critical_section_t`, a no-op for host builds.
+
+The critical section does not cover the handler call. Handlers run with the interrupt state of the main loop, and an ISR can post while a handler runs. If a handler needs atomic access to hardware registers, it takes the critical section itself, as `watchdog_t::init()` does in `examples/arduino_watchdog.cpp`.
 
 ## Deferred messages
 

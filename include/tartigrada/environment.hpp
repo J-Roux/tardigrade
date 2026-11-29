@@ -13,11 +13,22 @@ struct actor_base_t;
 class environment_t
 {
 public:
-  environment_t() = default;
+  // Queue accesses are not guarded. Use this on hosts without interrupts.
+  constexpr environment_t() noexcept
+      : environment_t{ critical_section<empty_critical_section_t> } {}
+
+  // Every queue access runs under CS, a RAII type that disables interrupts
+  // in its constructor and restores them in its destructor. ISRs and
+  // handlers may then call post() while dispatch() runs:
+  //
+  //   environment_t env{ critical_section<avr_cs_t> };
+  template<class CS>
+  constexpr explicit environment_t(critical_section_tag_t<CS>) noexcept
+      : push_{ &locked_push<CS> }, take_ready_{ &locked_take_ready<CS> } {}
 
   void post(message_base_t* msg) noexcept
   {
-    messageQueue.push_back(msg);
+    push_(messageQueue, msg);
   }
 
   void subscribe(handler_ptr* h) noexcept
@@ -25,46 +36,63 @@ public:
     handles.push_back(h);
   }
 
-  // Dispatch one ready message from the queue.
-  // CS is a RAII critical-section type that disables interrupts around
-  // queue accesses so ISRs may safely call post() concurrently.
-  // The default (empty_critical_section_t) is a no-op for host builds.
-  template<class CS = empty_critical_section_t>
+  // Delivers one ready message to all handlers. Returns false if no queued
+  // message is ready. Handlers run outside the critical section.
   [[nodiscard]] bool dispatch() noexcept
   {
-    // Scan at most the current queue length so not-ready messages
-    // moved to the back don't cause infinite spinning.
-    const auto pending = messageQueue.length();
-    for (tartigrada::size_t i = 0; i < pending; ++i)
-    {
-      message_base_t* msg;
-      { 
-        CS cs; 
-        msg = messageQueue.front(); 
-        messageQueue.pop_front(); 
+    auto* const msg = take_ready_(messageQueue);
+    if (!msg) return false;
 
-        if (!msg->is_ready())
-        {
-          messageQueue.push_back(msg); // move to back, try next
-          continue;
-        }
-      }
-      const auto  id   = msg->get_id();
-      auto* const addr = msg->get_address();
-      for (auto* h : handles)
-        h->call(msg, id, addr);
-      return true;
-    }
-    return false;
+    const auto  id   = msg->get_id();
+    auto* const addr = msg->get_address();
+    for (auto* h : handles)
+      h->call(msg, id, addr);
+    return true;
   }
 
   [[nodiscard]] constexpr actor_base_t* supervisor() const noexcept { return supervisor_; }
   constexpr void set_supervisor(actor_base_t* s)          noexcept { supervisor_ = s; }
 
 private:
-  queue<message_base_t> messageQueue;
-  queue<handler_ptr>    handles;
-  actor_base_t*         supervisor_ = nullptr;
+  using message_queue_t = queue<message_base_t>;
+  using push_fn_t       = void (*)(message_queue_t&, message_base_t*) noexcept;
+  using take_ready_fn_t = message_base_t* (*)(message_queue_t&) noexcept;
+
+  template<class CS>
+  static void locked_push(message_queue_t& q, message_base_t* msg) noexcept
+  {
+    [[maybe_unused]] CS cs;
+    q.push_back(msg);
+  }
+
+  // Pops the first ready message and moves not-ready ones to the back.
+  // Checks only the messages queued at the start, so a queue with no ready
+  // message returns nullptr instead of spinning. Each check takes its own
+  // critical section, so interrupts can run between checks.
+  template<class CS>
+  static message_base_t* locked_take_ready(message_queue_t& q) noexcept
+  {
+    tartigrada::size_t pending;
+    {
+      [[maybe_unused]] CS cs;
+      pending = q.length();
+    }
+    for (; pending > 0; --pending)
+    {
+      [[maybe_unused]] CS cs;
+      auto* const msg = q.front();
+      q.pop_front();
+      if (msg->is_ready()) return msg;
+      q.push_back(msg);
+    }
+    return nullptr;
+  }
+
+  message_queue_t    messageQueue;
+  queue<handler_ptr> handles;
+  actor_base_t*      supervisor_ = nullptr;
+  push_fn_t          push_;
+  take_ready_fn_t    take_ready_;
 };
 
 } // namespace tartigrada

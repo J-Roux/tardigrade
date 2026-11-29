@@ -3,6 +3,7 @@ find_package(Catch2 REQUIRED)
 add_executable(tartigrada_tests
     test_type_id.cpp
     test_queue.cpp
+    test_environment.cpp
     test_actor.cpp
     test_timer.cpp
     test_mutex.cpp

@@ -6,7 +6,7 @@ import os
 
 class TartigradaConan(ConanFile):
     name = "tartigrada"
-    version = "0.1.0"
+    version = "0.2.0"
     description = "Lightweight actor model framework for C++"
     license = "MIT"
     package_type = "header-library"

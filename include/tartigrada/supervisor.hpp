@@ -22,11 +22,9 @@ struct supervisor_t : public actor_base_t
     actor->supervisor_ = this;
   }
 
-  template<class CS = empty_critical_section_t>
-  [[nodiscard]] bool step() noexcept { return environment_.dispatch<CS>(); }
+  [[nodiscard]] bool step() noexcept { return environment_.dispatch(); }
 
-  template<class CS = empty_critical_section_t>
-  void run() noexcept { while (step<CS>()); }
+  void run() noexcept { while (step()); }
 
 protected:
   void on_state(state_message_t* s) noexcept override
